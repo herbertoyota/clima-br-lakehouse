@@ -1,0 +1,103 @@
+bundle:
+  name: clima-br-lakehouse
+
+variables:
+  catalogo:
+    description: Catálogo do Unity Catalog onde o lakehouse vive
+    default: clima_br
+
+resources:
+  jobs:
+    lakehouse_clima_br:
+      name: lakehouse-clima-br
+      description: "API Open-Meteo (clima histórico) → landing → Bronze → Silver → Gold, para São Paulo, Rio de Janeiro e Porto Alegre."
+      max_concurrent_runs: 1
+
+      # Parâmetros do Job: chegam como widgets em todas as tasks
+      parameters:
+        - name: catalogo
+          default: ${var.catalogo}
+        - name: data_inicial
+          default: "2000-01-01"
+        - name: data_final
+          default: ""
+        - name: cidades
+          default: "sao_paulo,rio_de_janeiro,porto_alegre"
+        - name: data_inicio_escopo
+          default: "2000-01-01"
+
+      tasks:
+        - task_key: setup
+          notebook_task:
+            notebook_path: ./notebooks/00_setup.py
+
+        # ---------- Extração (landing): parâmetro da task = cidade ----------
+        - task_key: extracao_sao_paulo
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: ./notebooks/01_extracao.py
+            base_parameters:
+              cidade: sao_paulo
+
+        - task_key: extracao_rio_de_janeiro
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: ./notebooks/01_extracao.py
+            base_parameters:
+              cidade: rio_de_janeiro
+
+        - task_key: extracao_porto_alegre
+          depends_on:
+            - task_key: setup
+          notebook_task:
+            notebook_path: ./notebooks/01_extracao.py
+            base_parameters:
+              cidade: porto_alegre
+
+        # ---------- Bronze: o mesmo notebook, parametrizado ----------
+        - task_key: bronze_sao_paulo
+          depends_on:
+            - task_key: extracao_sao_paulo
+          notebook_task:
+            notebook_path: ./notebooks/02_bronze.py
+            base_parameters:
+              cidade: sao_paulo
+
+        - task_key: bronze_rio_de_janeiro
+          depends_on:
+            - task_key: extracao_rio_de_janeiro
+          notebook_task:
+            notebook_path: ./notebooks/02_bronze.py
+            base_parameters:
+              cidade: rio_de_janeiro
+
+        - task_key: bronze_porto_alegre
+          depends_on:
+            - task_key: extracao_porto_alegre
+          notebook_task:
+            notebook_path: ./notebooks/02_bronze.py
+            base_parameters:
+              cidade: porto_alegre
+
+        # ---------- Silver: espera as três Bronze ----------
+        - task_key: silver
+          depends_on:
+            - task_key: bronze_sao_paulo
+            - task_key: bronze_rio_de_janeiro
+            - task_key: bronze_porto_alegre
+          notebook_task:
+            notebook_path: ./notebooks/03_silver.py
+
+        # ---------- Gold ----------
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: ./notebooks/04_gold.py
+
+targets:
+  dev:
+    mode: development
+    default: true
