@@ -8,7 +8,17 @@ Projeto final do curso: um lakehouse no **Databricks Free Edition** que leva o c
 
 A Gold conta, por cidade e por ano, os dias com máxima de 30 °C ou mais e de 35 °C ou mais, e compara a primeira década (2000–2009) com os últimos dez anos completos.
 
-**Resultado:** ⟨preencher com a tabela da última célula do `04_gold`⟩
+**Resultado** (média de dias por ano, anos completos; dados até 2026-12-10):
+
+| Cidade | Dias ≥ 30 °C, 2000–2009 | Dias ≥ 30 °C, últimos 10 anos | Dias ≥ 35 °C, 2000–2009 | Dias ≥ 35 °C, últimos 10 anos | Temp. média 2000–2009 | Temp. média últimos 10 anos |
+|---|---|---|---|---|---|---|
+| São Paulo | 15,8 | **36,5** | 0,1 | 1,4 | 19,64 °C | 19,49 °C |
+| Porto Alegre | 52,2 | **64,7** | 2,7 | **7,8** | 19,50 °C | 19,76 °C |
+| Rio de Janeiro | 110,2 | 81,4 | 6,8 | 7,7 | 23,58 °C | 23,65 °C |
+
+**Leitura:** em São Paulo, os dias com máxima de 30 °C ou mais mais que dobraram; em Porto Alegre, os dias de 35 °C ou mais quase triplicaram. O Rio vai na direção contrária nos dias de 30 °C, mas também ganhou dias de 35 °C. A temperatura média quase não mudou: o que cresceu foram os extremos, não a média.
+
+Limite da análise: o Open-Meteo entrega reanálise (ERA5) numa grade de dezenas de quilômetros, não a medição de uma estação na cidade. Serve para comparar tendências; os números absolutos podem diferir dos do INMET.
 
 ## A API
 
@@ -71,7 +81,7 @@ Open-Meteo ──► landing (volume) ──► bronze.clima_<cidade> ──► 
 | **Grão da Silver** | 1 linha por cidade por dia | É o grão em que a API publica os dados diários |
 | **Chave do MERGE** | (`cidade`, `data`) | A API não tem id. Cidade + dia identifica uma medição de forma única e estável |
 | **Versão** | As próprias medições (`WHEN MATCHED AND` alguma medição mudou) | A API não tem campo de última atualização, mas os dias recentes são revisados quando sai a reanálise final. A linha muda só se o número mudou. Usar a hora da ingestão como versão faria toda reextração regravar a tabela inteira, e o segundo MERGE nunca daria 0 |
-| **Escopo** | A partir de 2000-01-01 | 25+ anos completos, o bastante para comparar décadas. Linhas fora do escopo: ⟨preencher⟩ |
+| **Escopo** | A partir de 2000-01-01 | 25+ anos completos, o bastante para comparar décadas. Linhas fora do escopo nesta execução: 0 de 29.523, porque a extração já começa em 2000-01-01; a regra fica para quando `data_inicial` for anterior |
 | **Parâmetro da Bronze** | `cidade` | A fatia natural: a API é consultada por coordenada |
 | **Bronze** | Overwrite do snapshot da cidade | A extração traz sempre o histórico inteiro; a Bronze espelha a última extração e é idempotente |
 
@@ -81,21 +91,21 @@ As regras saíram do perfil do dado, que o `03_silver` mostra antes delas (extre
 
 | Regra | Verifica | Linhas que violam | O que acontece |
 |---|---|---|---|
-| R1a | Chave sem nulo | ⟨preencher⟩ | O Job falha |
-| R1b | Chave sem repetição | ⟨preencher⟩ | O Job falha |
-| R2 | Todas as medições preenchidas | ⟨preencher⟩ | A linha sai da Silver. São os últimos dias, ainda não publicados; a próxima extração traz o dado e o MERGE insere |
-| R3 | min ≤ média ≤ max | ⟨preencher⟩ | A linha fica, marcada em `dq_inconsistente`; a Gold não usa |
-| R4 | Temperatura entre −10 e 50 °C; chuva entre 0 e 500 mm | ⟨preencher⟩ | A linha fica, marcada em `dq_inconsistente`. Chuva extrema real (Porto Alegre, 2024) é dado bom e não deve ser marcada, por isso a folga |
+| R1a | Chave sem nulo | 0 | O Job falha |
+| R1b | Chave sem repetição | 0 | O Job falha |
+| R2 | Todas as medições preenchidas | 0 (a extração foi até 2026-12-10, dia já publicado) | A linha sai da Silver. São os últimos dias, ainda não publicados; a próxima extração traz o dado e o MERGE insere |
+| R3 | min ≤ média ≤ max | 0 | A linha fica, marcada em `dq_inconsistente`; a Gold não usa |
+| R4 | Temperatura entre −10 e 50 °C; chuva entre 0 e 500 mm | 0 | A linha fica, marcada em `dq_inconsistente`. Chuva extrema real (Porto Alegre, 2024) é dado bom e não deve ser marcada, por isso a folga |
 
 ## Conferências
 
 | Onde | Como | Resultado |
 |---|---|---|
-| Landing × API | Dias esperados (fim − início + 1) = dias na resposta = dias no arquivo, por ano; listas do mesmo tamanho; primeira e última data certas | ⟨n⟩ dias por cidade |
-| Bronze × landing | Linhas da Bronze = total do `_manifest.json`, por arquivo | ⟨n⟩ por cidade |
-| Silver × Bronze | Bronze − escopo − R2 = linhas da Silver | ⟨n⟩ − ⟨n⟩ − ⟨n⟩ = ⟨n⟩ |
+| Landing × API | Dias esperados (fim − início + 1) = dias na resposta = dias no arquivo, por ano; listas do mesmo tamanho; primeira e última data certas | 9.841 dias pedidos = 9.841 dias na landing, em 27 arquivos, para cada uma das 3 cidades |
+| Bronze × landing | Linhas da Bronze = total do `_manifest.json`, por arquivo | 9.841 linhas por cidade; 29.523 no total |
+| Silver × Bronze | Bronze − escopo − R2 = linhas da Silver | 29.523 − 0 − 0 = 29.523 = 29.523 na Silver |
 | Gold × Silver | `qtd_dias`, chuva total e soma das médias de cada Gold = os mesmos números da Silver (sem linhas marcadas) | bate nas 5 medidas |
-| Idempotência | Segundo MERGE na mesma execução | 0 linhas afetadas |
+| Idempotência | Primeiro MERGE: 29.523 inseridas, 0 atualizadas. Segundo MERGE na mesma execução | 0 linhas afetadas |
 
 ## Job
 
